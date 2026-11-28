@@ -62,14 +62,19 @@ node tools/build-gas.js      # gas/admin.html（管理画面）を gas/Code.gs �
 node tools/test-admin.js     # 管理画面のための、Google 側プログラムのテスト
 node tools/e2e-admin.js      # ブラウザを動かして管理画面を確かめるテスト（Playwright が必要）
 node tools/test-upgrade.js <前のプログラム>   # 前の版から今の版へ入れかえても、回答や設定がそのまま残ることを確かめる
+
+node tools/test-stages.js    # ステージ（歩のまとまりを、参加者ごとに配る）のための、Google 側プログラムのテスト
+node tools/e2e-stages.js     # ブラウザを動かして、ステージを足す → 配る → 答えるまでを確かめるテスト（Playwright が必要）
 ```
+
+ステージの使い方は、[docs/operation.md](docs/operation.md) の「ステージ」にあります。
 
 `tools/mock-gas.js` は、`gas/Code.gs` をそのまま読みこんで、スプレッドシートとドライブをメモリ上でまねたものです。
 Google の実物と完全に同じではなく、テストに使うブラウザもパソコン用の Chromium だけです。
 公開前には、Google の実物と、実物のスマートフォン（iPhone・Android）での確認が必要です（[docs/setup-google.md](docs/setup-google.md) の手順7）。
 管理画面も同じで、「持ち主だけが開ける」ことや、印刷・録音の再生が Google の実物の中で動くことは、実物で確かめる必要があります。
 
-JavaScript や CSS を直したときは、`index.html` の `?v=11` の数字を増やしてください（古いファイルが読まれ続けるのを防ぎます）。
+JavaScript や CSS を直したときは、`index.html` の `?v=12` の数字を増やしてください（古いファイルが読まれ続けるのを防ぎます）。
 
 ## 使わせていただいているもの
 

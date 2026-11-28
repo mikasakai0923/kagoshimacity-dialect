@@ -90,6 +90,12 @@
     for (var i = 0; i < s.length; i++) if (s[i].no === no) return s[i];
     return null;
   };
+  // 画面に出す「◯歩目」の番号：その人の道で何歩目か。保存先が pos を渡してくれば、それを使う
+  // （配られたステージの歩だけがならぶので、「項目」シートの歩の番号とはちがうことがある）。前の版の保存先なら、歩の番号のまま
+  app.stepPos = function (no) {
+    var s = app.stepByNo(no);
+    return (s && s.pos >= 1) ? s.pos : no;
+  };
   app.stepItems = function (no) {
     return ((state.survey && state.survey.items) || []).filter(function (it) { return it.step === no; });
   };

@@ -376,11 +376,11 @@
           cls += info.complete ? ' tile--done' : (locked ? ' tile--locked' : ' tile--current');
           inner = s.icon && /^[A-Za-z0-9_-]+$/.test(s.icon)
             ? h('img', { class: 'tile__img', src: 'images/icons/' + s.icon + '.svg', alt: '' })
-            : h('span', { class: 'tile__num', text: String(s.no) });
+            : h('span', { class: 'tile__num', text: String(app.stepPos(s.no)) });
           var meta = info.complete ? 'できました' : (info.done > 0 ? 'のこり ' + (info.total - info.done) + '問' : info.total + '問');
-          label = [h('span', { class: 'tile__no', text: s.no + '歩目' }), s.title ? h('span', { class: 'tile__title', text: s.title }) : null,
+          label = [h('span', { class: 'tile__no', text: app.stepPos(s.no) + '歩目' }), s.title ? h('span', { class: 'tile__title', text: s.title }) : null,
                    h('span', { class: 'tile__meta', text: meta })];
-          aria = s.no + '歩目 ' + (s.title || '') + '。' + (locked ? 'まだ進めません' : meta);
+          aria = app.stepPos(s.no) + '歩目 ' + (s.title || '') + '。' + (locked ? 'まだ進めません' : meta);
           onclick = function () { openStep(s, info); };
         }
 
@@ -408,7 +408,7 @@
 
     function openStep(s, info) {
       if (!info.unlocked) { KS.toast('前の歩を歩きおえると、ここへ進めます。'); return; }
-      var title = s.no + '歩目' + (s.title ? '　' + s.title : '');
+      var title = app.stepPos(s.no) + '歩目' + (s.title ? '　' + s.title : '');
       if (info.complete) {
         KS.dialog({
           title: title, sheet: true,
@@ -1296,7 +1296,7 @@
     }
 
     return {
-      el: el, title: stepNo + '歩目',
+      el: el, title: app.stepPos(stepNo) + '歩目',
       guard: function () { return hasContent(); },
       destroy: function () { destroyed = true; destroyRecs(); KS.rec.stopAll(); }
     };
@@ -1312,7 +1312,7 @@
     var all = app.stepItems(stepNo);
     var fresh = app.isFresh(stepNo);          // いま歩きおえたところ：「これでよい」でクリアの画面へ
     var pill = syncPill();
-    var name = stepNo + '歩目' + (step && step.title ? '　' + step.title : '');
+    var name = app.stepPos(stepNo) + '歩目' + (step && step.title ? '　' + step.title : '');
 
     function line(cls, label, text) {
       return h('p', { class: 'rv__line ' + cls }, label ? h('span', { class: 'rv__label', text: label }) : null, h('span', { class: 'rv__text', text: text }));
@@ -1412,7 +1412,7 @@
       h('div', { class: 'clear' },
         h('div', { class: 'clear__art', svg: KS.art.journey(doneSteps, steps.length || 1, true) }),
         h('div', { class: 'clear__mascot', svg: KS.art.mascot('cheer') }),
-        h('h1', { class: 'clear__title' }, allDone ? 'ゴール！' : [h('span', { text: stepNo + '歩目' }), h('span', { text: 'クリア！' })]),
+        h('h1', { class: 'clear__title' }, allDone ? 'ゴール！' : [h('span', { text: app.stepPos(stepNo) + '歩目' }), h('span', { text: 'クリア！' })]),
         h('p', { class: 'clear__text', text: allDone
           ? 'さいごまで歩きました。ご協力ありがとうございました。'
           : (step && step.title ? step.title + 'まで歩きました。' : '') + info.total + '問こたえました。' }),
@@ -1424,7 +1424,7 @@
       KS.reducedMotion() ? null : h('div', { class: 'confetti', 'aria-hidden': 'true' }, confetti())
     );
     return {
-      el: el, title: allDone ? 'ゴール' : stepNo + '歩目クリア',
+      el: el, title: allDone ? 'ゴール' : app.stepPos(stepNo) + '歩目クリア',
       destroy: function () { pill.destroy(); if (offSync) offSync(); }
     };
   };

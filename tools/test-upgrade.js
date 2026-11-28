@@ -84,9 +84,11 @@ test('初期設定をやり直しても、回答・参加者・項目・録音�
   msg = quiet(() => w.call('setup'));
   const rows = w.sheetRows('回答');
   assert.strictEqual(JSON.stringify(rows.slice(0, before.answers.length).map(r => r.slice(0, before.answers[0].length))), JSON.stringify(before.answers), '前からある回答が変わった');
-  assert.strictEqual(JSON.stringify(w.sheetRows('参加者')), before.people);
+  // 「参加者」「歩」は、新しい版で増えた列（配るステージ・ステージ）が右はしに足されることがある。前からある列は、変わらない
+  const cut = (name, was) => { const old = JSON.parse(was); return JSON.stringify(w.sheetRows(name).map((r, i) => r.slice(0, old[i] ? old[i].length : r.length))); };
+  assert.strictEqual(cut('参加者', before.people), before.people, '前からある参加者の列が変わった');
   assert.strictEqual(JSON.stringify(w.sheetRows('項目')), before.items);
-  assert.strictEqual(JSON.stringify(w.sheetRows('歩')), before.steps);
+  assert.strictEqual(cut('歩', before.steps), before.steps, '前からある歩の列が変わった');
   assert.strictEqual(w.props.TOKEN_SECRET, before.secret);
   assert.strictEqual(w.props.AUDIO_FOLDER_ID, before.folder);
   const now = filesNow();
@@ -125,6 +127,25 @@ test('管理画面：前の版でたまった回答も数え、録音も聞け�
   assert.strictEqual(w.asVisitor('', () => w.call('doGet', { parameter: { admin: '1' } }))._html, undefined);
   assert.strictEqual(w.asVisitor('someone@example.com', () => w.call('doGet', { parameter: { admin: '1' } }))._html, undefined);
   assert.ok(/"ok":true/.test(w.call('doGet', { parameter: {} }).getContent()), '動作確認の返事が変わった');
+});
+test('入れかえたあと：前からいる参加者には、前と同じ歩が届く。新しいステージは、配った人にだけ届く', () => {
+  const stepsBefore = JSON.parse(before.steps).slice(1).map(r => r[0]);
+  const b0 = w.post({ action: 'bootstrap', token: logins[0].token });
+  assert.deepStrictEqual(b0.steps.map(s => s.no), stepsBefore.filter(no => items.some(it => it.step === no)));
+  const idsBefore = Array.from(items, i => i.id);
+  assert.deepStrictEqual(b0.items.map(i => i.id), idsBefore);
+  // 新しいステージの歩を足して、1人にだけ配る
+  const no = Math.max.apply(null, stepsBefore) + 1;
+  const head = ['歩', '順', '設問ID', '種別', '提示語・例文', '場面・意味・読み', '提案例文（語彙）', '文節の区切り', 'イラスト', '出す', '記述項目', '調査の狙い'];
+  const r = adminCall('importItems', { head, rows: [[no, 1, 'NEW-01', '語彙', 'あたらしい設問', '', '', '', '', true, '', '']],
+    steps: [[no, 'あたらしい歩', '', 'べつのステージ']], stepsHead: ['歩', 'タイトル', 'アイコン', 'ステージ'], mode: 'merge', confirm: true });
+  assert.strictEqual(r.ok, true, JSON.stringify(r).slice(0, 300));
+  assert.strictEqual(adminCall('setParticipant', { id: people[3].id, stages: ['べつのステージ'] }).ok, true);
+  assert.deepStrictEqual(w.post({ action: 'bootstrap', token: logins[0].token }).items.map(i => i.id), idsBefore, '前からいる人の設問が変わった');
+  const l = w.post({ action: 'login', id: people[3].id, password: people[3].pw });
+  const b3 = w.post({ action: 'bootstrap', token: l.token });
+  assert.deepStrictEqual(b3.steps.map(s => [s.no, s.pos]), [[no, 1]]);
+  assert.deepStrictEqual(b3.items.map(i => i.id), ['NEW-01']);
 });
 
 console.log('\n' + passed + ' 件のテストに合格' + (process.exitCode ? '（失敗あり）' : '') + '（' + verOld + ' → ' + verNew + '、設問 ' + items.length + ' 問）');

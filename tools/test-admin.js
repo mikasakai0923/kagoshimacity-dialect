@@ -79,14 +79,14 @@ test('持ち主が ?admin=1 で開くと、管理画面が出る', () => {
   const m = /var KS_BOOT = (\{[^\n]*?\});<\/script>/.exec(page);
   assert.ok(m, 'はじめの情報が見つからない');
   const boot = JSON.parse(m[1]);
-  assert.strictEqual(boot.mode, 'web'); assert.strictEqual(boot.version, '0.8.0'); assert.strictEqual(boot.hours, 12);
+  assert.strictEqual(boot.mode, 'web'); assert.strictEqual(boot.version, '0.9.0'); assert.strictEqual(boot.hours, 12);
   assert.strictEqual(admin('overview', {}, boot.token).ok, true);
   assert.ok(openAsWeb('OWNER@Example.com')._html, 'メールアドレスの大文字・小文字のちがいで開けない');
   assert.ok(openAsWeb(w.OWNER, { admin: '' })._html, '?admin だけでも開ける');
 });
 test('?admin を付けないときは、これまでどおり動作確認の返事をする', () => {
   const r = JSON.parse(openAsWeb('', {}).getContent());
-  assert.strictEqual(r.ok, true); assert.strictEqual(r.ready, true); assert.strictEqual(r.version, '0.8.0');
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.ready, true); assert.strictEqual(r.version, '0.9.0');
   assert.ok(!/adm1\./.test(JSON.stringify(r)));
 });
 test('メニューから開くと、大きな窓で管理画面が出る', () => {
@@ -474,7 +474,7 @@ test('参加者を停止すると、すぐに送信できなくなる。元に�
   const login = w.post({ action: 'login', id: p.id, password: p.pw });
   assert.strictEqual(w.post({ action: 'bootstrap', token: login.token }).ok, true);        // ここで「使える」と覚える
   const r = admin('setParticipant', { id: p.id.toLowerCase(), status: '停止' });
-  assert.strictEqual(r.ok, true); assert.deepStrictEqual(r.participant, { id: p.id, disabled: true, memo: '' });
+  assert.strictEqual(r.ok, true); assert.deepStrictEqual(r.participant, { id: p.id, disabled: true, memo: '', stages: ['基本'] });
   assert.strictEqual(w.sheetRows('参加者').find(x => x[0] === p.id)[2], '停止');
   assert.strictEqual(w.post({ action: 'bootstrap', token: login.token }).error, 'disabled', '停止したのに、まだ使える');
   assert.strictEqual(w.post({ action: 'login', id: p.id, password: p.pw }).error, 'disabled');
@@ -543,7 +543,7 @@ console.log('「参加者」シートの列を足したり、並べかえたり�
   test('列を足しても（左はし・とちゅう）、ログイン・停止・メモ・追加が、見出しの名前の列で動く', () => {
     insertCol(0, '氏名', i => 'なまえ' + i);                 // いちばん左に
     insertCol(3, '年代', i => (i + 5) + '0代');             // パスワードと状態のあいだに
-    assert.deepStrictEqual(ps().rows[0], ['氏名', '参加者ナンバー', 'パスワード', '年代', '状態', 'メモ', '登録日', '最終ログイン']);
+    assert.deepStrictEqual(ps().rows[0], ['氏名', '参加者ナンバー', 'パスワード', '年代', '状態', 'メモ', '登録日', '最終ログイン', '配るステージ']);
     const extra = () => JSON.stringify(ps().rows.slice(0, 4).map(r => [r[colOf('氏名')], r[colOf('年代')]]));
     const keep = extra();
     // ログイン
@@ -643,9 +643,9 @@ console.log('「参加者」シートの列を足したり、並べかえたり�
     console.log = quiet;
     assert.ok(/「参加者」シートの列「メモ」/.test(msg), msg);
     assert.strictEqual(sh.rows[0].filter(h => h === 'パスワード').length, 0, 'パスワードの列を、勝手に足した');
-    assert.strictEqual(sh.rows[0].indexOf('メモ'), 6);
+    assert.strictEqual(sh.rows[0].indexOf('メモ'), 7);                 // 右はし（「配るステージ」の右）
     assert.strictEqual(admin3('setParticipant', { id: who[0].id, memo: '新しい列のメモ' }).ok, true);
-    assert.strictEqual(sh.rows[1][6], '新しい列のメモ'); assert.strictEqual(sh.rows[1][3], 'はじめからあるメモ');
+    assert.strictEqual(sh.rows[1][7], '新しい列のメモ'); assert.strictEqual(sh.rows[1][3], 'はじめからあるメモ');
     assert.strictEqual(w3.post({ action: 'login', id: who[0].id, password: who[0].pw }).ok, true);
     o = admin3('overview');
     assert.ok(o.problems.some(x => /見出し「パスワード」が見つかりません/.test(x)), o.problems.join(' / '));
@@ -906,7 +906,7 @@ test('取りこむ（ぜんぶ入れかえる）：控えをとり、表のと�
   assert.strictEqual(now[0][4], '頭（あたま）');
   assert.strictEqual(now[4][2], 'N001'); assert.strictEqual(now[4][0], 3);
   assert.deepStrictEqual([now[5][2], now[5][9]], ['S005', false], '回答のある S005 は出さないで残る');
-  assert.strictEqual(JSON.stringify(w.sheetRows('歩').slice(1)), JSON.stringify([[1, '鹿児島中央駅', 'station'], [2, '桜島', 'volcano'], [3, '三歩目', 'tree']]));
+  assert.strictEqual(JSON.stringify(w.sheetRows('歩').slice(1)), JSON.stringify([[1, '鹿児島中央駅', 'station'], [2, '桜島', 'volcano'], [3, '三歩目', 'tree', '']]));
   // 参加者の画面には、出す設問だけが届く
   const items = w.call('ksReadItems_');
   assert.strictEqual(JSON.stringify(items.map(i => i.id)), JSON.stringify(['S001', 'S002', 'S003', 'S004', 'N001']));
