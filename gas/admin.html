@@ -191,6 +191,8 @@ button.pid:hover { background: #fff; }
 .chip--warn { background: var(--sun-pale); border-color: var(--ink); }
 .chip--stop { background: var(--rec-pale); border-color: var(--rec-deep); }
 .chip--mute { background: var(--ash-pale); border-color: var(--ash); color: var(--ink-2); }
+.chip--stage { background: var(--bay-pale); border-color: var(--ink); }
+.chip--stage.chip--mute { background: var(--ash-pale); border-color: var(--ash); color: var(--ink-2); }
 
 /* ---------- すごろくのマス（進み具合） ---------- */
 .strip { display: inline-flex; flex: none; flex-wrap: wrap; gap: 3px; vertical-align: middle; }
@@ -376,6 +378,13 @@ button.pid:hover { background: #fff; }
 .memo .input { min-height: 34px; padding: 3px 8px; font-size: 14px; }
 .pw { font-variant-numeric: tabular-nums; letter-spacing: .08em; white-space: nowrap; }
 .rowactions { display: flex; align-items: center; gap: 8px 12px; justify-content: flex-end; }
+/* 配るステージ（参加者の一覧の欄と、えらぶ窓） */
+.stagecell { display: flex; align-items: flex-start; gap: 6px; min-width: 96px; }
+.stagecell__list { display: flex; flex-wrap: wrap; gap: 4px; }
+.stagepick__list { margin: 6px 0 0; padding-left: 1.7em; display: grid; gap: 8px; }
+.stagepick__row { display: inline-flex; align-items: center; gap: 12px; vertical-align: middle; }
+.stagepick__rest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.stephead .chip--stage { flex: none; }
 .idcell { display: flex; align-items: center; gap: 8px; }
 .notes { margin-top: 6px; }
 .pick { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
@@ -978,7 +987,7 @@ var KSQR = (function () {
   function bag() { return Object.create(null); }
   var state = {
     chart: { range: '14', table: false },
-    people: { q: '', filter: 'all', pw: null, pwLoading: false, selected: bag(), editing: '', memoDraft: '', memoStart: '', memoSaving: bag(), busy: bag() },
+    people: { q: '', filter: 'all', pw: null, pwLoading: false, selected: bag(), editing: '', memoDraft: '', memoStart: '', memoSaving: bag(), busy: bag(), stageSaving: bag() },
     answers: { filter: blankFilter(), qDraft: '', offset: 0, data: null, loading: false, error: '', open: bag(), loud: true, fresh: 0 },
     settings: { draft: null, touched: bag(), dirty: false, saving: false, toggling: false, message: '', bad: false },
     items: { busy: bag(), showHidden: false, importing: null }
@@ -1087,6 +1096,29 @@ var KSQR = (function () {
   }
   function debounce(fn, ms) { var t = null; return function () { var args = arguments; window.clearTimeout(t); t = window.setTimeout(function () { fn.apply(null, args); }, ms); }; }
   function stepName(st) { return st.no + '歩目' + (st.title ? ' ' + st.title : ''); }
+  // ステージ：歩のまとまり。参加者ごとに、出すステージを決められる（「基本」は、名前をつけていない歩のステージ）
+  function stageDefault() { return (D && D.stageDefault) || '基本'; }
+  function stageNames() { return ((D && D.stages) || []).map(function (x) { return x.name; }); }
+  function stepStage(st) { return (st && st.stage) || stageDefault(); }
+  function personStages(p) { return (p && p.stages && p.stages.length) ? p.stages : [stageDefault()]; }
+  // 「基本」のほかにステージがある調査でだけ、ステージの欄を画面に出す（使っていない調査の画面は、これまでと同じ）
+  function usesStages() {
+    if (stageNames().length > 1) return true;
+    return D.participants.some(function (p) { return personStages(p).some(function (x) { return x !== stageDefault(); }); });
+  }
+  // その人の道：配ったステージの順 → 歩の番号の順にならべた、D.steps の中の場所（何番目か）のならび
+  function pathOf(p) {
+    var mine = personStages(p), out = [];
+    D.steps.forEach(function (st, i) { var r = mine.indexOf(stepStage(st)); if (r >= 0) out.push([r, st.no, i]); });
+    out.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    return out.map(function (x) { return x[2]; });
+  }
+  // その人に配った設問の数（出している設問だけ）
+  function personTotal(p) {
+    if (p && typeof p.total === 'number') return p.total;
+    return pathOf(p).reduce(function (a, i) { return a + D.steps[i].count; }, 0);
+  }
+  function stageChip(name) { return h('span', { class: 'chip chip--stage' + (name === stageDefault() ? ' chip--mute' : ''), text: name }); }
   function itemById(id) { for (var i = 0; i < D.items.length; i++) if (D.items[i].id === id) return D.items[i]; return null; }
   function personById(id) { for (var i = 0; i < D.participants.length; i++) if (D.participants[i].id === id) return D.participants[i]; return null; }
   // さがすときは、全角と半角・大文字と小文字のちがいを気にしない（「Ｋ００１」でも「k001」でも見つかるように）
@@ -1521,9 +1553,11 @@ var KSQR = (function () {
    * 共通の部品
    * ============================================================ */
   // すごろくのマス：歩ごとに、歩きおえた（緑）・とちゅう・まだ を見せる
-  function strip(stepsDone) {
+  function strip(stepsDone, path) {
     var cleared = 0, words = [];
-    var cells = D.steps.map(function (st, i) {
+    if (!path) path = D.steps.map(function (st, i) { return i; });
+    var cells = path.map(function (i) {
+      var st = D.steps[i];
       var n = stepsDone[i] || 0;
       var kind = n >= st.count ? 'done' : (n > 0 ? 'part' : 'none');
       if (kind === 'done') cleared++;
@@ -1532,14 +1566,14 @@ var KSQR = (function () {
       if (kind === 'part') cell.style.setProperty('--part', Math.max(18, Math.round(n / st.count * 100)) + '%');
       return cell;
     });
-    var el = h('span', { class: 'strip', role: 'img', 'aria-label': D.steps.length + '歩のうち ' + cleared + '歩を歩きおえた' + (words.length ? '。' + words.join('、') : '') }, cells);
-    el.style.width = (Math.max(1, Math.min(D.steps.length, 10)) * 20 - 3) + 'px';      // 1段に10マスまで（歩の数が多いときは、折り返す）
+    var el = h('span', { class: 'strip', role: 'img', 'aria-label': path.length + '歩のうち ' + cleared + '歩を歩きおえた' + (words.length ? '。' + words.join('、') : '') }, cells);
+    el.style.width = (Math.max(1, Math.min(path.length, 10)) * 20 - 3) + 'px';      // 1段に10マスまで（歩の数が多いときは、折り返す）
     return el;
   }
   function progress(p) {
-    var total = D.items.length;
+    var total = personTotal(p);
     var goal = total > 0 && p.answered >= total;
-    return h('div', { class: 'progress' }, strip(p.stepsDone),
+    return h('div', { class: 'progress' }, strip(p.stepsDone, pathOf(p)),
       goal ? h('span', { class: 'chip chip--ok', title: total + '問すべてに答えました' }, h('span', { svg: ICON.check }), 'ゴール')
            : h('span', { class: 'progress__count', text: p.answered + '/' + total + '問' }));
   }
@@ -1763,7 +1797,7 @@ var KSQR = (function () {
       tile('受付', s.open ? '受付中' : '停止中', '', s.open ? 'ログインと回答ができます' : 'ログインも回答もできません', h('span', { class: 'dot' + (s.open ? '' : ' dot--stop') })),
       tile('参加者', String(t.participants), '人', '回答をはじめた人 ' + t.started + '人'),
       tile('集まった回答', String(t.rows), '件', '今日は ' + t.today + '件'),
-      tile('ゴールした人', String(t.finished), '人', '全 ' + D.items.length + '問に答えた人')));
+      tile('ゴールした人', String(t.finished), '人', usesStages() ? 'その人に配った設問のすべてに答えた人' : '全 ' + D.steps.reduce(function (a, st) { return a + st.count; }, 0) + '問に答えた人')));
 
     var flags = [];
     if (t.noisy > 0) flags.push(h('button', { type: 'button', class: 'flag', 'data-fk': 'flag:noisy', onclick: function () { show('answers', { filter: { flag: 'noisy' } }); } }, h('span', { svg: ICON.warn }), '雑音の多い録音 ' + t.noisy + '件'));
@@ -1786,12 +1820,16 @@ var KSQR = (function () {
     var stepsCard = h('section', { class: 'card' },
       h('div', { class: 'card__head' }, h('h2', { class: 'card__title', text: '歩ごとのようす' })),
       D.steps.length ? h('div', { class: 'steps' }, D.steps.map(function (st, i) {
-        var n = D.stepCleared[i] || 0, pct = t.started > 0 ? Math.round(n / t.started * 100) : 0;
+        // 割合は、その歩を配られて、回答をはじめた人の中で数える
+        var of = D.stepPeople ? (D.stepPeople[i] || 0) : t.started;
+        var n = D.stepCleared[i] || 0, pct = of > 0 ? Math.round(n / of * 100) : 0;
+        var label = stepName(st) + (usesStages() ? '（' + stepStage(st) + '）' : '');
         return h('div', { class: 'steprow' },
-          h('div', { class: 'steprow__label' }, h('span', { class: 'steprow__name', title: stepName(st), text: stepName(st) }), h('span', { class: 'steprow__val', text: n + '人' })),
+          h('div', { class: 'steprow__label' }, h('span', { class: 'steprow__name', title: label, text: label }), h('span', { class: 'steprow__val', text: n + '人' + (usesStages() ? '／' + of + '人' : '') })),
           h('div', { class: 'meter', role: 'img', 'aria-label': stepName(st) + 'を歩きおえた人 ' + n + '人' }, h('div', { class: 'meter__fill', style: 'width:' + pct + '%' })));
       })) : h('p', { class: 'empty', text: '「項目」シートに、設問がまだありません。' }),
-      D.steps.length ? h('p', { class: 'card__note', text: '回答をはじめた ' + t.started + '人のうち、その歩を歩きおえた人数です。' }) : null);
+      D.steps.length ? h('p', { class: 'card__note', text: usesStages() ? 'その歩のステージを配られて、回答をはじめた人のうち、その歩を歩きおえた人数です。'
+        : '回答をはじめた ' + t.started + '人のうち、その歩を歩きおえた人数です。' }) : null);
 
     wrap.appendChild(h('div', { class: 'grid grid--2-1' }, chartCard, stepsCard));
 
@@ -1955,9 +1993,10 @@ var KSQR = (function () {
    * 参加者
    * ============================================================ */
   function peopleShown() {
-    var st = state.people, q = fold(st.q.trim()), total = D.items.length;
+    var st = state.people, q = fold(st.q.trim());
     return D.participants.filter(function (p) {
-      if (q && fold(p.id).indexOf(q) < 0 && fold(p.memo).indexOf(q) < 0) return false;
+      var total = personTotal(p);
+      if (q && fold(p.id).indexOf(q) < 0 && fold(p.memo).indexOf(q) < 0 && fold(personStages(p).join(' ')).indexOf(q) < 0) return false;
       if (st.filter === 'started') return p.rows > 0;
       if (st.filter === 'none') return p.rows === 0;
       if (st.filter === 'finished') return total > 0 && p.answered >= total;
@@ -2019,6 +2058,11 @@ var KSQR = (function () {
     var mark2 = !p.registered ? h('span', { class: 'chip chip--mute', title: '「参加者」シートにないナンバーです（回答だけが残っています）', text: '登録なし' })
       : (p.disabled ? h('span', { class: 'chip chip--stop', text: '停止中' }) : null);
     var busy = !!st.busy[p.id];
+    // 配るステージ（ステージを使っている調査でだけ出す）
+    var stageCell = !usesStages() ? null : h('td', { class: 'c-stage', 'data-label': '配るステージ' }, h('div', { class: 'stagecell' },
+      h('span', { class: 'stagecell__list' }, personStages(p).map(stageChip)),
+      p.registered ? h('button', { type: 'button', class: 'memo__edit', 'data-fk': 'stage:' + p.id, disabled: !!st.stageSaving[p.id], 'aria-label': p.id + ' に配るステージをえらぶ', title: '配るステージをえらぶ',
+        onclick: function () { editStages(p.id); } }, h('span', { svg: ICON.pencil })) : null));
     return h('tr', { 'data-off': p.disabled ? 'true' : null, 'data-pid': p.id },
       h('td', { class: 'c-id' }, h('div', { class: 'idcell' },
         p.registered ? h('input', { type: 'checkbox', class: 'pick', 'data-fk': 'pick:' + p.id, 'aria-label': p.id + ' をえらぶ', checked: !!st.selected[p.id],
@@ -2026,6 +2070,7 @@ var KSQR = (function () {
         h('span', { class: 'pid', title: p.id.length > 12 ? p.id : null, text: p.id }), mark2)),
       showPw ? h('td', { class: 'c-pw', 'data-label': 'パスワード' }, !p.registered ? h('span', { class: 'muted', text: '—' })
         : h('span', { class: 'pw', text: Object.prototype.hasOwnProperty.call(st.pw, p.id) || st.pw[p.id] !== undefined ? (st.pw[p.id] || '（なし）') : '…' })) : null,
+      stageCell,
       h('td', { class: 'c-prog' }, progress(p), notes.length ? h('div', { class: 'audio notes' }, notes) : null),
       h('td', { class: 'c-last nowrap' }, p.lastAt ? fmtWhen(p.lastAt) : [h('span', { class: 'muted', text: 'まだ' }),
         p.lastLoginAt ? h('span', { class: 'subline', title: 'ログインはしたけれど、まだ回答を送っていません', text: 'ログイン ' + fmtWhen(p.lastLoginAt) }) : null]),
@@ -2068,7 +2113,7 @@ var KSQR = (function () {
     var pickAll2 = h('label', { class: 'pickall pickall--stack' },
       h('input', { type: 'checkbox', class: 'pick', id: 'pick-all-2', onchange: pickEvery }), '表示している人を、すべてえらぶ');
     body.appendChild(h('div', { class: 'tablewrap' }, pickAll2, h('table', { class: 'table table--stack table--people' },
-      h('thead', {}, h('tr', {}, h('th', {}, pickAll), showPw ? h('th', { text: 'パスワード' }) : null,
+      h('thead', {}, h('tr', {}, h('th', {}, pickAll), showPw ? h('th', { text: 'パスワード' }) : null, usesStages() ? h('th', { text: '配るステージ' }) : null,
         ['進み具合', '最後の回答', 'メモ'].map(function (t) { return h('th', { text: t }); }), h('th', {}, h('span', { class: 'sr', text: '操作' })))),
       h('tbody', {}, rows))));
     body.appendChild(h('p', { class: 'card__note', text: list.length + '人を表示しています（登録は ' + D.participants.filter(function (p) { return p.registered; }).length + '人）。カードを印刷する人をえらぶときは、左のチェックを入れてください。' }));
@@ -2206,10 +2251,68 @@ var KSQR = (function () {
     dialog({ title: id + ' を停止しますか？', body: 'この参加者は、ログインも回答の送信もできなくなります。これまでの回答は残ります。あとで「再開する」を押せば、元にもどせます。',
       actions: [{ label: 'やめる', value: 0 }, { label: '停止する', value: 1, kind: 'danger' }] }).then(function (v) { if (v === 1) go(); });
   }
+  // 配るステージをえらぶ部品：えらんだ順にならぶ（その順に、その人の道にならぶ）。get() で、えらんだ名前のならびを返す
+  function stagePicker(start) {
+    var chosen = start.slice();
+    var box = h('div', { class: 'stagepick' });
+    function paint() {
+      box.innerHTML = '';
+      var rest = stageNames().filter(function (x) { return chosen.indexOf(x) < 0; });
+      box.appendChild(h('p', { class: 'field__label', id: 'stage-chosen-label', text: '配るステージ（上から順に、その人の道にならびます）' }));
+      box.appendChild(chosen.length
+        ? h('ol', { class: 'stagepick__list', 'aria-labelledby': 'stage-chosen-label' }, chosen.map(function (name, i) {
+            return h('li', { class: 'stagepick__item' }, h('span', { class: 'stagepick__row' }, stageChip(name),
+              chosen.length > 1 && i > 0 ? h('button', { type: 'button', class: 'textbtn', 'data-stage-up': name, 'aria-label': name + ' を1つ上へ', onclick: function () { chosen.splice(i, 1); chosen.splice(i - 1, 0, name); paint(); } }, '上へ') : null,
+              h('button', { type: 'button', class: 'textbtn', 'data-stage-off': name, 'aria-label': name + ' を配らない', onclick: function () { chosen.splice(i, 1); paint(); } }, 'はずす')));
+          }))
+        : h('p', { class: 'field__hint', text: 'まだ、えらんでいません（このまま保存すると、「' + stageDefault() + '」だけになります）。' }));
+      if (rest.length) {
+        box.appendChild(h('p', { class: 'field__label', style: 'margin-top:12px', text: '足せるステージ' }));
+        box.appendChild(h('div', { class: 'stagepick__rest' }, rest.map(function (name) {
+          return h('button', { type: 'button', class: 'btn btn--small', 'data-stage-add': name, onclick: function () { chosen.push(name); paint(); } }, h('span', { svg: ICON.plus }), name);
+        })));
+      }
+    }
+    paint();
+    return { el: box, get: function () { return chosen.length ? chosen.slice() : [stageDefault()]; } };
+  }
+  // 1人の参加者に配るステージを直す
+  function editStages(id) {
+    var st = state.people, p = personById(id);
+    if (!p || st.stageSaving[id]) return;
+    var pick = stagePicker(personStages(p));
+    var body = h('div', { class: 'form' },
+      h('p', { text: 'この参加者の画面に出すステージをえらびます。配っていないステージの歩は、その人の画面に出ません。' }),
+      pick.el,
+      h('p', { class: 'field__hint', text: 'ステージは、「項目」の画面で、歩の「名前を直す」から決められます。すでに答えた回答は、配るステージを変えても残ります。' }));
+    dialog({ title: id + ' に配るステージ', body: body, actions: [
+      { label: 'やめる', value: null },
+      { label: '保存する', kind: 'primary', run: function (close, setError, setBusy) {
+        setBusy(true);
+        st.stageSaving[id] = true;
+        mutate('setParticipant', { id: id, stages: pick.get() }).then(function (res) { delete st.stageSaving[id]; close(res.participant); }, function (err) {
+          delete st.stageSaving[id];
+          if (failed(err, true)) { close(null); return; }
+          setBusy(false);
+          setError(err.message);
+        });
+      } }
+    ] }).then(function (saved) {
+      if (!saved) return;
+      var cur = personById(id);
+      if (cur) { cur.stages = saved.stages; delete cur.total; }
+      if (view === 'people') paintPeople();
+      toast(id + ' に配るステージを保存しました。');
+      loadOverview().then(softRender, function (err) { failed(err, true); });
+    });
+  }
   function addPeople() {
     var input = h('input', { type: 'text', class: 'input input--narrow', value: '5', inputmode: 'numeric', autocomplete: 'off', maxlength: '2', id: 'add-count', 'data-autofocus': true });
+    // ステージを使っている調査では、足す人に配るステージもえらぶ
+    var pick = usesStages() ? stagePicker([stageDefault()]) : null;
     var body = h('div', {}, h('p', { text: 'ナンバーと6けたのパスワードを、自動で作ります。' }),
-      h('div', { class: 'field', style: 'margin-top:12px' }, h('label', { class: 'field__label', for: 'add-count', text: '何人分つくりますか？（1〜50）' }), input));
+      h('div', { class: 'field', style: 'margin-top:12px' }, h('label', { class: 'field__label', for: 'add-count', text: '何人分つくりますか？（1〜50）' }), input),
+      pick ? h('div', { class: 'field', style: 'margin-top:14px' }, pick.el) : null);
     dialog({ title: '参加者を追加', body: body, actions: [
       { label: 'やめる', value: null },
       { label: 'つくる', kind: 'primary', run: function (close, setError, setBusy) {
@@ -2217,7 +2320,9 @@ var KSQR = (function () {
         var n = /^\d{1,2}$/.test(text) ? parseInt(text, 10) : 0;
         if (!(n >= 1 && n <= 50)) { setError('1〜50の数字を入れてください。'); return; }
         setBusy(true);
-        mutate('addParticipants', { count: n }).then(function (res) { close(res.added); }, function (err) {
+        var payload = { count: n };
+        if (pick) payload.stages = pick.get();
+        mutate('addParticipants', payload).then(function (res) { (res.added || []).forEach(function (x) { x.stages = res.stages; }); close(res.added); }, function (err) {
           if (failed(err, true)) { close(null); return; }
           setBusy(false);
           setError(err.message);
@@ -2230,7 +2335,7 @@ var KSQR = (function () {
       added.forEach(function (x) {
         if (personById(x.id)) return;
         D.participants.push({ id: x.id, registered: true, disabled: false, memo: '', registeredAt: nowMs(), lastLoginAt: 0, answered: 0, noAnswer: 0,
-          stepsDone: D.steps.map(function () { return 0; }), rows: 0, noisy: 0, noAudio: 0, firstAt: 0, lastAt: 0 });
+          stages: x.stages || [stageDefault()], stepsDone: D.steps.map(function () { return 0; }), rows: 0, noisy: 0, noAudio: 0, firstAt: 0, lastAt: 0 });
         D.totals.participants++;
       });
       if (view === 'people') paintPeople();
@@ -2524,18 +2629,18 @@ var KSQR = (function () {
    * ============================================================ */
   var STATUS_COLOR = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)'];
   // 参加者のサイトにある絵の名前（歩のアイコン・設問のイラストに使える）
-  var ART_NAMES = ['anchor', 'back', 'bell', 'book', 'boy', 'car', 'cat', 'child', 'dash', 'dog', 'ear', 'elephant', 'exclamation', 'eye', 'eyes', 'ferry', 'fire', 'fish',
-    'flower', 'foot', 'garden', 'girl', 'hand', 'handshake', 'head', 'hoe', 'house', 'knife', 'leaf', 'me', 'moon', 'mountain', 'mouse', 'mouth', 'nose', 'person', 'pig',
+  var ART_NAMES = ['akumaki', 'anchor', 'back', 'bell', 'book', 'boy', 'candy', 'car', 'cat', 'child', 'dash', 'dog', 'ear', 'elephant', 'exclamation', 'eye', 'eyes', 'ferry', 'fire', 'fish',
+    'flower', 'foot', 'gane', 'garden', 'girl', 'hand', 'handshake', 'head', 'hoe', 'house', 'knife', 'leaf', 'me', 'moon', 'mountain', 'mouse', 'mouth', 'nose', 'onigiri', 'person', 'pig',
     'question', 'rain', 'rice', 'rice_bowl', 'rock', 'run', 'sake', 'search', 'shopping', 'shrine', 'sickle', 'star', 'station', 'sun', 'sweet_potato', 'tangerine', 'tea',
-    'thought', 'tooth', 'town', 'tram', 'tree', 'umbrella', 'vinegar', 'volcano', 'walk', 'water'];
+    'thought', 'tooth', 'town', 'tram', 'tree', 'tsukeage', 'umbrella', 'vinegar', 'volcano', 'walk', 'water'];
   var ITEM_HEAD = ['歩', '順', '設問ID', '種別', '提示語・例文', '場面・意味・読み', '提案例文（語彙）', '文節の区切り', 'イラスト', '出す', '記述項目', '調査の狙い'];
-  function limits() { return (D && D.limits) || { items: 2000, prompt: 300, context: 600, example: 300, segments: 400, art: 100, note: 300, aim: 600, stepTitle: 60, stepIcon: 40 }; }
+  function limits() { return (D && D.limits) || { items: 2000, prompt: 300, context: 600, example: 300, segments: 400, art: 100, note: 300, aim: 600, stepTitle: 60, stepIcon: 40, stage: 30 }; }
   function stepInfo(no) {
     var i;
     for (i = 0; i < D.steps.length; i++) if (D.steps[i].no === no) return D.steps[i];
     var rows = D.stepRows || [];
-    for (i = 0; i < rows.length; i++) if (rows[i].no === no) return { no: no, title: rows[i].title, icon: rows[i].icon, count: 0 };
-    return { no: no, title: '', icon: '', count: 0 };
+    for (i = 0; i < rows.length; i++) if (rows[i].no === no) return { no: no, title: rows[i].title, icon: rows[i].icon, stage: rows[i].stage, count: 0 };
+    return { no: no, title: '', icon: '', stage: stageDefault(), count: 0 };
   }
   // 歩ごとに、出している設問と出していない設問をまとめる（出していない設問だけの歩も、一覧に出す）
   function stepGroups() {
@@ -2575,8 +2680,9 @@ var KSQR = (function () {
       var info = g.info;
       card.appendChild(h('div', { class: 'stephead' },
         h('h2', { class: 'stephead__title', text: stepName(info) }),
+        usesStages() ? stageChip(stepStage(info)) : null,
         h('span', { class: 'muted', style: 'font-size:13px', text: g.shown.length + '問' + (g.hidden.length ? '（ほかに出していない設問 ' + g.hidden.length + '）' : '') }),
-        h('button', { type: 'button', class: 'textbtn', 'data-fk': 'step:' + g.no, 'aria-label': g.no + '歩目の名前を直す', onclick: function () { editStep(g.no); } }, h('span', { svg: ICON.pencil }), '名前を直す')));
+        h('button', { type: 'button', class: 'textbtn', 'data-fk': 'step:' + g.no, 'aria-label': g.no + '歩目の名前とステージを直す', onclick: function () { editStep(g.no); } }, h('span', { svg: ICON.pencil }), '名前を直す')));
       if (!g.shown.length) card.appendChild(h('p', { class: 'empty', style: 'padding:8px 0 12px', text: 'この歩で出している設問はありません。' }));
       else {
         card.appendChild(h('div', { class: 'tablewrap' }, h('table', { class: 'table table--stack table--items' },
@@ -2804,22 +2910,37 @@ var KSQR = (function () {
     dialog({ title: '「' + it.prompt + '」を出さないようにしますか？', body: '参加者の画面に出なくなります。' + (it.answers ? 'これまでの回答（' + it.answers + ' 件）は残ります。' : '') + 'あとから「出す」にもどせます。',
       actions: [{ label: 'やめる', value: 0 }, { label: '出さないようにする', value: 1, kind: 'danger' }] }).then(function (v) { if (v === 1) go(); });
   }
-  // 歩の名前とアイコン
+  // 歩の名前とアイコンと、ステージ
   function editStep(no) {
     var info = stepInfo(no), lim = limits();
+    var stageNow = stepStage(info);
+    var stage = h('input', { type: 'text', class: 'input', id: 'step-stage', value: stageNow === stageDefault() ? '' : stageNow, maxlength: String(lim.stage || 30), autocomplete: 'off', list: 'stage-list', placeholder: stageDefault() });
+    var stageList = h('datalist', { id: 'stage-list' }, stageNames().filter(function (x) { return x !== stageDefault(); }).map(function (x) { return h('option', { value: x }); }));
     var title = h('input', { type: 'text', class: 'input', id: 'step-title', value: info.title, maxlength: String(lim.stepTitle), autocomplete: 'off', 'data-autofocus': true });
     var icon = h('input', { type: 'text', class: 'input', id: 'step-icon', value: info.icon, maxlength: String(lim.stepIcon), autocomplete: 'off', list: 'art-list' });
     var body = h('div', { class: 'form' },
       h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'step-title', text: 'タイトル' }), title, h('p', { class: 'field__hint', text: 'すごろくのマスに出る名前です（例：鹿児島中央駅）。空欄なら番号だけ出ます。' })),
       h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'step-icon', text: 'アイコン' }), icon, h('p', { class: 'field__hint', text: 'マスに出す絵の名前（' + ART_NAMES.slice(0, 5).join('、') + ' など）。空欄なら番号を出します。' })),
+      h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'step-stage', text: 'ステージ' }), stage, stageList,
+        h('p', { class: 'field__hint', text: 'この歩を入れるステージの名前です。空欄なら「' + stageDefault() + '」（配るステージを決めていない参加者に出る歩）。名前を書くと、「参加者」の画面でそのステージを配った人にだけ出ます。' })),
       artList());
     dialog({ title: no + '歩目の名前を直す', body: body, actions: [
       { label: 'やめる', value: null },
       { label: '保存する', kind: 'primary', run: function (close, setError, setBusy) {
         var ic2 = icon.value.trim();
         if (ic2 && !/^[A-Za-z0-9_-]+$/.test(ic2)) { setError('アイコンの名前は、半角の英数字で入れてください。'); return; }
+        var sg2 = stage.value.replace(/\s+/g, ' ').trim();
+        if (/[、，,｜|／\/;；]/.test(sg2)) { setError('ステージの名前には、「、」「,」「｜」「/」「;」は使えません。'); return; }
+        // ステージを変えると、その歩が出る参加者が変わるので、確かめてもらう
+        var moved = (sg2 || stageDefault()) !== stageNow;
+        if (moved && stage.getAttribute('data-sure') !== sg2) {
+          var seen = D.participants.filter(function (pp) { return pp.registered && personStages(pp).indexOf(stageNow) >= 0; }).length;
+          stage.setAttribute('data-sure', sg2);
+          setError('ステージを「' + stageNow + '」から「' + (sg2 || stageDefault()) + '」に変えます。この歩は、「' + stageNow + '」を配った ' + seen + ' 人の画面に出なくなり、「' + (sg2 || stageDefault()) + '」を配った人の画面に出ます。よければ、もう一度「保存する」を押してください。');
+          return;
+        }
         setBusy(true);
-        mutate('setStep', { no: no, title: title.value, icon: ic2 }).then(function (res) { close(res.step); }, function (err) {
+        mutate('setStep', { no: no, title: title.value, icon: ic2, stage: sg2 }).then(function (res) { close(res.step); }, function (err) {
           if (failed(err, true)) { close(null); return; }
           setBusy(false);
           setError(err.message);
@@ -2828,20 +2949,24 @@ var KSQR = (function () {
     ] }).then(function (stp) {
       if (!stp) return;
       var found = false;
-      D.steps.forEach(function (s) { if (s.no === stp.no) { s.title = stp.title; s.icon = stp.icon; found = true; } });
+      var stageMoved = false;
+      D.steps.forEach(function (s) { if (s.no === stp.no) { if (stp.stage && stepStage(s) !== stp.stage) stageMoved = true; s.title = stp.title; s.icon = stp.icon; if (stp.stage) s.stage = stp.stage; found = true; } });
       D.stepRows = D.stepRows || [];
       var r = D.stepRows.filter(function (x) { return x.no === stp.no; })[0];
-      if (r) { r.title = stp.title; r.icon = stp.icon; } else D.stepRows.push({ no: stp.no, title: stp.title, icon: stp.icon });
+      if (r) { r.title = stp.title; r.icon = stp.icon; if (stp.stage) r.stage = stp.stage; } else D.stepRows.push({ no: stp.no, title: stp.title, icon: stp.icon, stage: stp.stage });
+      // 新しい名前のステージは、手もとの一覧にも足しておく（読み直しがうまくいかなくても、えらべるように）
+      if (stp.stage && D.stages && stageNames().indexOf(stp.stage) < 0) D.stages.push({ name: stp.stage, steps: 0, items: 0, people: 0 });
       if (view === 'items') render();
       toast(stp.no + '歩目の名前を保存しました。');
-      if (!found) loadOverview().then(softRender, function (err) { failed(err, true); });
+      // ステージが変わると、ステージごとの数や、参加者の進み具合が変わるので、読み直す
+      if (!found || stageMoved) loadOverview().then(softRender, function (err) { failed(err, true); });
     });
   }
 
   /* ============================================================
    * 項目：表から取りこむ
    * ============================================================ */
-  function blankImport() { return { text: '', stepsText: '', fileName: '', table: null, steps: null, parseError: '', mode: 'replace', plan: null, checking: false, applying: false, error: '' }; }
+  function blankImport() { return { text: '', stepsText: '', fileName: '', table: null, steps: null, stepsHead: null, parseError: '', mode: 'replace', plan: null, checking: false, applying: false, error: '' }; }
   // タブ区切り・カンマ区切りの文字を、表（行の配列）にする。Excel からコピーした「"…"」の中の改行や「""」も読む
   function parseDelimited(text) {
     var s = String(text || '').replace(/^﻿/, '');
@@ -3000,7 +3125,7 @@ var KSQR = (function () {
   }
   function useFile(file) {
     var im = state.items.importing;
-    im.fileName = file.name; im.parseError = ''; im.table = null; im.steps = null; im.plan = null; im.error = ''; im.text = ''; im.stepsText = '';
+    im.fileName = file.name; im.parseError = ''; im.table = null; im.steps = null; im.stepsHead = null; im.plan = null; im.error = ''; im.text = ''; im.stepsText = '';
     var done = function (err) { if (err) im.parseError = err.message || String(err); if (view === 'import') render(); };
     if (/\.xlsx$/i.test(file.name)) {
       file.arrayBuffer().then(readXlsx).then(function (sheets) {
@@ -3009,7 +3134,7 @@ var KSQR = (function () {
         im.table = tableOf(main.rows);
         if (!im.table) throw new Error('「' + main.name + '」シートが空です。');
         var st = pickSheet(sheets, '歩');
-        if (st) { var t2 = tableOf(st.rows); if (t2) im.steps = t2.rows.filter(function (r) { return r.length; }); }
+        if (st) { var t2 = tableOf(st.rows); if (t2) { im.steps = t2.rows.filter(function (r) { return r.length; }); im.stepsHead = t2.head; } }
         done();
       }, done);
     } else if (/\.(csv|tsv|txt)$/i.test(file.name)) {
@@ -3032,9 +3157,9 @@ var KSQR = (function () {
   }
   function useText() {
     var im = state.items.importing;
-    im.fileName = ''; im.parseError = ''; im.plan = null; im.error = ''; im.table = null; im.steps = null;
+    im.fileName = ''; im.parseError = ''; im.plan = null; im.error = ''; im.table = null; im.steps = null; im.stepsHead = null;
     if (im.text.trim()) im.table = tableOf(parseDelimited(im.text));
-    if (im.stepsText.trim()) { var t2 = tableOf(parseDelimited(im.stepsText)); im.steps = t2 ? t2.rows.filter(function (r) { return r.length; }) : null; }
+    if (im.stepsText.trim()) { var t2 = tableOf(parseDelimited(im.stepsText)); im.steps = t2 ? t2.rows.filter(function (r) { return r.length; }) : null; im.stepsHead = t2 ? t2.head : null; }
   }
   VIEWS['import'] = function () {
     var st = state.items, im = st.importing;
@@ -3044,7 +3169,7 @@ var KSQR = (function () {
     var textarea = h('textarea', { class: 'textarea textarea--mono', id: 'import-text', rows: '6', placeholder: '歩\t順\t設問ID\t種別\t提示語・例文\t…', disabled: im.checking || im.applying,
       oninput: function (e) { im.text = e.target.value; useText(); paintParsed(); } });
     textarea.value = im.text;
-    var stepsArea = h('textarea', { class: 'textarea textarea--mono', id: 'import-steps', rows: '3', placeholder: '歩\tタイトル\tアイコン', disabled: im.checking || im.applying,
+    var stepsArea = h('textarea', { class: 'textarea textarea--mono', id: 'import-steps', rows: '3', placeholder: '歩\tタイトル\tアイコン\tステージ', disabled: im.checking || im.applying,
       oninput: function (e) { im.stepsText = e.target.value; useText(); paintParsed(); } });
     stepsArea.value = im.stepsText;
     var parsed = h('p', { class: 'field__hint', id: 'import-parsed', role: 'status' });
@@ -3073,7 +3198,7 @@ var KSQR = (function () {
       h('p', { class: 'field__label', style: 'margin:16px 0 4px', text: 'または、Excel の表をコピーして、ここに貼りつける' }),
       textarea,
       h('details', { class: 'morebox', open: im.stepsText ? true : null }, h('summary', { class: 'morebox__sum', text: '歩の名前の表も貼る（任意）' }),
-        h('p', { class: 'field__hint', style: 'margin:4px 0 6px', text: '「歩」シート（歩・タイトル・アイコン）をコピーして貼りつけます。貼らなければ、いまの名前のままです。' }), stepsArea),
+        h('p', { class: 'field__hint', style: 'margin:4px 0 6px', text: '「歩」シート（歩・タイトル・アイコン・ステージ）を、見出しの行からコピーして貼りつけます。貼らなければ、いまの名前のままです。「ステージ」の列がなければ、ステージは変えません。' }), stepsArea),
       parsed);
     var modeCard = h('section', { class: 'card' },
       h('div', { class: 'card__head' }, h('h2', { class: 'card__title', text: '2. 取りこみ方' })),
@@ -3091,7 +3216,7 @@ var KSQR = (function () {
     if (!im.table || im.checking) return;
     im.checking = true; im.error = ''; im.plan = null;
     render();
-    call('checkItems', { head: im.table.head, rows: im.table.rows, steps: im.steps, mode: im.mode }).then(function (res) {
+    call('checkItems', { head: im.table.head, rows: im.table.rows, steps: im.steps, stepsHead: im.stepsHead, mode: im.mode }).then(function (res) {
       im.checking = false;
       im.plan = res.plan;
       fixRowNumbers(im.plan, im.table.headRow || 1);
@@ -3154,7 +3279,7 @@ var KSQR = (function () {
       }))));
     if (d.added.length) parts.push(h('details', { class: 'morebox', open: d.added.length <= 20 }, h('summary', { class: 'morebox__sum', text: '新しく足す設問（' + d.added.length + '）' }),
       miniTable(['設問ID', '提示語・例文', '歩'], few(d.added, 60, function (r) { return h('tr', {}, h('td', { text: r.id }), h('td', { text: r.prompt }), h('td', { class: 'num', text: r.step + '歩目' })); }))));
-    if (plan.steps && plan.steps.length) parts.push(h('p', { class: 'field__hint', text: '歩の名前：' + plan.steps.map(function (s) { return s.no + '歩目「' + s.title + '」'; }).join('、') }));
+    if (plan.steps && plan.steps.length) parts.push(h('p', { class: 'field__hint', id: 'plan-steps', text: '歩の名前：' + plan.steps.map(function (s) { return s.no + '歩目「' + s.title + '」' + (s.stageName ? '（ステージ：' + s.stageName + '）' : ''); }).join('、') }));
     var applyBtn = h('button', { type: 'button', class: 'btn btn--primary', id: 'import-apply', disabled: !plan.ok || im.applying, onclick: applyImport }, im.applying ? '取りこんでいます…' : 'この内容で取りこむ');
     parts.push(h('div', { class: 'linkrow', style: 'margin-top:16px;align-items:center' }, applyBtn,
       h('span', { class: 'muted', style: 'font-size:13.5px', text: plan.ok ? '取りこむ前に、いまの「項目」「歩」シートの控えをとります。' : '上の「直すところ」を直してから、もう一度「下見する」を押してください。' })));
@@ -3170,7 +3295,7 @@ var KSQR = (function () {
     var go = function () {
       im.applying = true; im.error = '';
       render();
-      mutate('importItems', { head: im.table.head, rows: im.table.rows, steps: im.steps, mode: im.mode, confirm: true }).then(function (res) {
+      mutate('importItems', { head: im.table.head, rows: im.table.rows, steps: im.steps, stepsHead: im.stepsHead, mode: im.mode, confirm: true }).then(function (res) {
         var done = res.written + ' 件を取りこみました' + (res.hiddenKept ? '（回答のある ' + res.hiddenKept + ' 件は「出さない」にして残しました）' : '') + '。' +
           (res.backups && res.backups.length ? '控え：' + res.backups.join('、') + '。' : '');
         state.items.importing = blankImport();                 // 次に開いたときは、まっさらな状態から

@@ -49,7 +49,7 @@ const icons = {
   shrine: '26e9', mountain: '26f0', volcano: '1f30b', head: '1f9d1', rain: '1f327',
   umbrella: '2614', hand: '270b', foot: '1f9b6', nose: '1f443', mouth: '1f444', cat: '1f408',
   sun: '2600', moon: '1f319', star: '2b50', water: '1f4a7', rice_bowl: '1f35a', tea: '1f375',
-  sweet_potato: '1f360', tangerine: '1f34a', pig: '1f437', tram: '1f68b'
+  sweet_potato: '1f360', tangerine: '1f34a', pig: '1f437', tram: '1f68b', onigiri: '1f359', candy: '1f36c'
 };
 const iconDir = path.join(root, 'images', 'icons');
 fs.mkdirSync(iconDir, { recursive: true });
